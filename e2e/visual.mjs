@@ -1,0 +1,63 @@
+// Default-settings visual session (full detail, animations on). Usage: npm run build && node e2e/visual.mjs <screenshot-dir>
+import { chromium } from 'playwright';
+import { spawn } from 'node:child_process';
+import { rmSync } from 'node:fs';
+const out = process.argv[2];
+const PORT = 3240, BASE = `http://localhost:${PORT}`;
+rmSync('./e2e-data-visual', { recursive: true, force: true });
+const server = spawn(process.execPath, ['src/server/index.ts'], { env: { ...process.env, PORT: String(PORT), DATA_DIR: './e2e-data-visual', ALLOW_TEST_HOOKS: '1' }, stdio: 'ignore' });
+await new Promise(r => setTimeout(r, 1500));
+const api = async (path, body) => (await fetch(BASE + path, body ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : undefined)).json();
+const b = await chromium.launch({ channel: 'chrome', args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+const errs = [];
+// intro from a fresh visit
+{
+  const c = await b.newContext({ viewport: { width: 900, height: 600 } });
+  const p = await c.newPage(); p.on('pageerror', e => errs.push('intro: ' + e.message));
+  await c.addInitScript(() => { try { localStorage.setItem('mm:test', '1'); } catch {} });
+  for (const t of [0, 1.6, 2.4, 3.4]) { await p.goto(`${BASE}/?introT=${t}`); await p.waitForTimeout(3500); await p.screenshot({ path: `${out}/intro-${t}.png` }); }
+  await c.close();
+}
+const mk = async (l) => { const c = await b.newContext({ viewport: { width: 900, height: 600 } }); await c.addInitScript(() => { try { localStorage.setItem('mm:introSeen', '1'); localStorage.setItem('mm:test', '1'); } catch {} }); const p = await c.newPage(); p.on('pageerror', e => errs.push(l + ': ' + e.message)); return p; };
+const A = await mk('A'), B = await mk('B');
+const { code } = await api('/api/rooms', {});
+await A.goto(`${BASE}/r/${code}`); await A.getByLabel('Nickname').fill('Aziz'); await A.getByRole('button', { name: 'Sit down' }).click();
+await B.goto(`${BASE}/r/${code}`); await B.getByLabel('Nickname').fill('Bek'); await B.getByRole('button', { name: 'Sit down' }).click();
+await B.getByRole('button', { name: "I'm ready" }).click();
+await A.getByRole('button', { name: 'Start the game' }).click();
+await A.waitForTimeout(1200); await A.screenshot({ path: `${out}/walk-1.png` });
+await A.waitForTimeout(2500); await A.screenshot({ path: `${out}/walk-2.png` });
+const st = (p) => p.evaluate(() => window.__mm.getState().state);
+let s = await st(A);
+const ids = { [await A.evaluate(() => window.__mm.getState().you)]: A, [await B.evaluate(() => window.__mm.getState().you)]: B };
+const P = s.players.map(x => ids[x.id]);
+await api(`/api/test/rooms/${code}/dice`, { dice: [[3, 4]] });
+await P[0].getByRole('button', { name: /^Roll dice/ }).click();
+await P[0].waitForTimeout(350); await P[0].screenshot({ path: `${out}/roll-mid.png` });
+await P[0].waitForTimeout(2600); await P[0].screenshot({ path: `${out}/roll-after.png` });
+s = await st(P[0]);
+console.log('dice state', s.dice.d1, s.dice.d2, 'card', s.lastCard?.id, 'phase', s.phase, 'pos', s.players[0].pos);
+if (s.phase === 'buy') await P[0].getByRole('button', { name: /^Buy/ }).click();
+await P[0].waitForTimeout(800);
+s = await st(P[0]);
+if (s.phase === 'postRoll' && !s.canRollAgain) await P[0].getByRole('button', { name: /^End turn/ }).click();
+await P[1].waitForTimeout(1500);
+s = await st(P[1]);
+const p1 = s.players[1].id;
+await api(`/api/test/rooms/${code}/patch`, { props: { 1: { owner: p1 }, 3: { owner: p1 } }, turnTo: s.players[1].name });
+await P[1].waitForTimeout(800);
+await P[1].getByRole('button', { name: /^My deeds/ }).click();
+await P[1].locator('.pf-row', { hasText: '01 Xiva Woodcarver' }).getByRole('button', { name: /^Build/ }).click();
+await P[1].keyboard.press('Escape');
+await P[1].waitForTimeout(250); await P[1].screenshot({ path: `${out}/build-rise.png` });
+await P[1].waitForTimeout(1500); await P[1].screenshot({ path: `${out}/build-done.png` });
+await api(`/api/test/rooms/${code}/patch`, { players: [{ id: p1, set: { pos: 26 } }] });
+await api(`/api/test/rooms/${code}/dice`, { dice: [[1, 3]] });
+await P[1].waitForTimeout(600);
+await P[1].getByRole('button', { name: /^Roll dice/ }).click();
+await P[1].waitForTimeout(900); await P[1].screenshot({ path: `${out}/jump-mid.png` });
+await P[1].waitForTimeout(2000); await P[1].screenshot({ path: `${out}/jump-after.png` });
+s = await st(P[1]);
+console.log('detained', s.players[1].detained, s.players[1].pos, 'stall level', s.props[1].level);
+console.log('page errors:', errs.length, errs.slice(0, 5));
+await b.close(); server.kill();

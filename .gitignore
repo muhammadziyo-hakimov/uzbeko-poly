@@ -1,0 +1,23 @@
+node_modules/
+dist/
+data/
+tmp-data/
+e2e-data/
+e2e-shots/
+*.db
+*.db-wal
+*.db-shm
+.env
+# Reference photos must never enter source control or public assets.
+photos/
+private-photos/
+references/
+*.jpg
+*.jpeg
+*.heic
+*.png
+!assets/figures/*.png
+!docs/screenshots/*.png
+e2e-data-visual/
+e2e-data-order/
+e2e-data-clip/

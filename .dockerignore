@@ -1,0 +1,16 @@
+node_modules
+dist
+data
+tmp-data
+e2e-data
+e2e-shots
+.git
+.env
+photos
+private-photos
+references
+*.jpg
+*.jpeg
+*.heic
+e2e-data-order
+e2e-data-clip

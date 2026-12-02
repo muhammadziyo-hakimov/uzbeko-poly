@@ -1,0 +1,42 @@
+{
+  "name": "mahalla-maydoni",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Mahalla Maydoni - an online 3D property-trading board game set in Uzbekistan",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "dev": "node scripts/dev.mjs",
+    "build": "node scripts/build-client.mjs",
+    "start": "node --env-file-if-exists=.env src/server/index.ts",
+    "test": "node --test tests/",
+    "typecheck": "tsc --noEmit",
+    "acceptance": "node e2e/acceptance.mjs",
+    "deploy:aws": "node scripts/deploy-aws.mjs"
+  },
+  "dependencies": {
+    "express": "^5.3.0",
+    "socket.io": "^4.8.4"
+  },
+  "devDependencies": {
+    "@fontsource-variable/fraunces": "^5.3.0",
+    "@fontsource-variable/manrope": "^5.3.0",
+    "@react-three/drei": "^10.7.9",
+    "@react-three/fiber": "^9.8.2",
+    "@types/express": "^5.0.6",
+    "@types/node": "^26.6.11",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@types/three": "^0.187.0",
+    "esbuild": "^0.28.2",
+    "playwright": "^1.65.2",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "socket.io-client": "^4.8.4",
+    "three": "^0.187.0",
+    "typescript": "^7.0.2",
+    "zustand": "^5.1.0"
+  }
+}
