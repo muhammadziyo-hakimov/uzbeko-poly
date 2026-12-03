@@ -1,6 +1,6 @@
 // Publish the game to the AWS Lightsail server: build, upload, install, set up HTTPS, restart.
-// Usage: npm run deploy:aws            (uses the free <ip>.sslip.io name)
-//        DOMAIN=play.example.com npm run deploy:aws   (after pointing that domain's A record at the server IP)
+// Usage: npm run deploy:aws            (serves uzpoly.pp.ua, www.uzpoly.pp.ua and the free <ip>.sslip.io name)
+//        DOMAIN=play.example.com npm run deploy:aws   (another domain, after pointing its A records at the server IP)
 // Needs: AWS CLI signed in (aws login), plus the ssh, scp and tar commands that ship with Windows 10/11.
 import { execFileSync } from 'node:child_process';
 import { writeFileSync, mkdirSync, rmSync } from 'node:fs';
@@ -15,7 +15,9 @@ const aws = (...args) => JSON.parse(run('aws', [...args, '--region', REGION, '--
 const step = (s) => console.log(`\n== ${s}`);
 
 const ip = aws('lightsail', 'get-static-ip', '--static-ip-name', STATIC_IP).staticIp.ipAddress;
-const domain = process.env.DOMAIN || `${ip.replaceAll('.', '-')}.sslip.io`;
+const domain = process.env.DOMAIN || 'uzpoly.pp.ua';
+// Caddy gets an HTTPS certificate for each name; the sslip.io name keeps old invite links working
+const names = [domain, `www.${domain}`, `${ip.replaceAll('.', '-')}.sslip.io`];
 console.log(`Server ${ip}, site https://${domain}`);
 
 step('Allow SSH from this computer only');
@@ -47,14 +49,14 @@ run('tar', ['-czf', 'dist/mahalla-bundle.tgz', 'dist/client', 'src/server', 'src
 execFileSync('scp', [...sshOpts, 'mahalla-bundle.tgz', `ubuntu@${ip}:/tmp/mahalla-bundle.tgz`], { cwd: 'dist', stdio: 'inherit' });
 
 step('Install, configure HTTPS and restart on the server');
-if (!/^[a-z0-9.-]+$/i.test(domain)) throw new Error(`Bad domain: ${domain}`);
+for (const n of names) if (!/^[a-z0-9.-]+$/i.test(n)) throw new Error(`Bad domain: ${n}`);
 ssh(`set -euo pipefail
 dpkg -s libatomic1 >/dev/null 2>&1 || sudo DEBIAN_FRONTEND=noninteractive apt-get install -y libatomic1 >/dev/null
 cd /opt/mahalla
 rm -rf dist src assets package.json package-lock.json
 tar -xzf /tmp/mahalla-bundle.tgz && rm /tmp/mahalla-bundle.tgz
 /usr/local/bin/npm ci --omit=dev --no-audit --no-fund --loglevel=error
-printf '%s {\\n\\tencode gzip\\n\\treverse_proxy 127.0.0.1:3000\\n}\\n' '${domain}' | sudo tee /etc/caddy/Caddyfile >/dev/null
+printf '%s {\\n\\tencode gzip\\n\\treverse_proxy 127.0.0.1:3000\\n}\\n' '${names.join(', ')}' | sudo tee /etc/caddy/Caddyfile >/dev/null
 sudo systemctl reload caddy || sudo systemctl restart caddy
 sudo systemctl restart mahalla
 for i in $(seq 1 30); do curl -fsS http://127.0.0.1:3000/healthz >/dev/null 2>&1 && break; sleep 1; done
