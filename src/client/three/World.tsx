@@ -1,7 +1,7 @@
 // The single interactive 3D world shared by the welcome scene, the lobby and the board.
 import * as THREE from 'three';
 import { Canvas, useFrame, useThree, type ThreeEvent } from '@react-three/fiber';
-import { OrbitControls, Html } from '@react-three/drei';
+import { OrbitControls, Html, PerformanceMonitor } from '@react-three/drei';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { useStore, onEvents } from '../store.ts';
@@ -31,15 +31,17 @@ const TABLE_Y = -0.5;
 
 export function World() {
   const low = useStore(s => s.prefs.lowDetail);
+  const [slow, setSlow] = useState(false); // a device that keeps dropping frames draws at 1× pixels for the rest of the visit
   return (
     <Canvas
       className="world"
       shadows={!low}
-      dpr={low ? 1 : [1, Math.min(1.75, window.devicePixelRatio)]}
+      dpr={low || slow ? 1 : [1, Math.min(1.75, window.devicePixelRatio)]}
       gl={{ antialias: !low, powerPreference: 'high-performance' }}
       camera={{ fov: 40, near: 0.1, far: 200, position: [0, 2.5, 16] }}
       onCreated={({ gl }) => { gl.toneMapping = THREE.ACESFilmicToneMapping; gl.toneMappingExposure = 1.05; }}
     >
+      <PerformanceMonitor onDecline={() => setSlow(true)} />
       <Suspense fallback={null}>
         <Scene />
       </Suspense>

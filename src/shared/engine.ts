@@ -925,13 +925,9 @@ function resolveLanding(s: GameState, p: Player, ctx: Ctx, ev: GameEvent[], dept
     default: {
       const ps = s.props[t.id];
       if (!ps.owner) {
-        if (p.cash < t.price!) {
-          addLog(s, `${p.name} cannot afford ${t.name} (${formatSom(t.price!)}). Auction opens!`, 'auction', p.id);
-          startAuction(s, t.id, now);
-        } else {
-          s.pendingBuy = t.id;
-          setPhase(s, 'buy', now);
-        }
+        // short of cash, the player still chooses: raise cash and buy, skip, or auction
+        s.pendingBuy = t.id;
+        setPhase(s, 'buy', now);
         return 'wait';
       }
       if (ps.owner === p.id) return 'done';

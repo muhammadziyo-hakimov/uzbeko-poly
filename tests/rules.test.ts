@@ -146,7 +146,8 @@ describe('doubles and Customs', () => {
     t.act('p0', { t: 'mortgage', tile: 1 });
     assert.equal(t.p('p0').cash, 50);
     t.act('p0', { t: 'settleDebt' });
-    assert.equal(t.p('p0').cash, 0); assert.equal(t.p('p0').pos, 15); assert.equal(t.phase, 'auction', 'cannot afford 140 -> auction');
+    assert.equal(t.p('p0').cash, 0); assert.equal(t.p('p0').pos, 15); assert.equal(t.phase, 'buy', 'short of cash: still a choice');
+    t.fails('p0', { t: 'buy' }, /Not enough/);
   });
   test('a detained owner still earns rent', () => {
     const t = t2().own('p1', 3).at('p0', 0); t.p('p1').detained = true; t.p('p1').pos = 12;
@@ -204,8 +205,12 @@ describe('buying and auctions', () => {
     t.wait(t.s.settings.buyMs);
     assert.equal(t.phase, 'auction');
   });
-  test('insufficient cash starts an auction immediately', () => {
-    const t = t2().cash('p0', 50).act('p0', { t: 'roll' }, [3, 3]);
+  test('short of cash, the player still chooses: buy is refused, skip or auction work', () => {
+    let t = t2().cash('p0', 50).act('p0', { t: 'roll' }, [3, 3]);
+    assert.equal(t.phase, 'buy'); t.fails('p0', { t: 'buy' }, /Not enough/);
+    t.act('p0', { t: 'skip' });
+    assert.equal(t.s.props[6].owner, null); assert.equal(t.phase, 'postRoll');
+    t = t2().cash('p0', 50).act('p0', { t: 'roll' }, [3, 3]).act('p0', { t: 'decline' });
     assert.equal(t.phase, 'auction'); assert.equal(t.s.auction!.tile, 6);
   });
   test('auction keeps the doubles roll for the current player', () => {
@@ -522,7 +527,7 @@ describe('bank loans', () => {
     for (const id of [1, 3, 8]) assert.equal(t.s.props[id].owner, null, `seized ${id}`);
     assert.equal(t.s.props[45].owner, 'p0', 'the most valuable deed is kept');
     assert.equal(moneyWhy(t, 'Change from the bank'), 1);
-    assert.equal(t.p('p0').pos, 4); assert.equal(t.phase, 'auction', 'cannot afford Nukus Yurt Makers -> auction');
+    assert.equal(t.p('p0').pos, 4); assert.equal(t.phase, 'buy', 'short of cash: still a choice');
   });
   test('buildings are sold at half price before a built deed is taken; mortgaged deeds count at their equity', () => {
     const t = t2().at('p0', 20).cash('p0', 0).own('p0', 1, 3, 8, 45);

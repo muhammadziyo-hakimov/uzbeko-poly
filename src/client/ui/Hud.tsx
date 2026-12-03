@@ -117,7 +117,7 @@ export function ActionDock() {
     body = (
       <div className="acts">
         <p className="prompt">Buy <button className="link" onClick={() => useStore.setState({ deed: tile.id })}>{tile.label} {tile.name}</button> for {som(tile.price!)}?</p>
-        <button className="btn primary" onClick={() => act({ t: 'buy' })}>Buy <kbd>B</kbd></button>
+        <button className="btn primary" disabled={me!.cash < tile.price!} title={me!.cash < tile.price! ? 'Not enough cash: mortgage a deed first, or skip or auction it' : undefined} onClick={() => act({ t: 'buy' })}>Buy <kbd>B</kbd></button>
         <button className="btn" onClick={() => act({ t: 'decline' })}>Auction instead <kbd>A</kbd></button>
         <button className="btn" onClick={() => act({ t: 'skip' })}>Skip <kbd>N</kbd></button>
       </div>
