@@ -24,7 +24,7 @@ npm start          # http://localhost:3000  (game + realtime endpoint on one ori
 | Command | What it does |
 |---|---|
 | `npm run dev` | Rebuilds the client on change and restarts the server on change (port 3000) |
-| `npm test` | Rules-engine and computer-player tests: 101 tests with deterministic dice and decks |
+| `npm test` | Rules-engine and computer-player tests: 104 tests with deterministic dice and decks |
 | `npm run typecheck` | TypeScript check |
 | `npm run acceptance` | Four-browser acceptance session. Needs `npm run build` and an installed Chrome. Starts its own server on port 3210 |
 
@@ -47,6 +47,19 @@ The main setting is `DATA_DIR`, the folder that holds `mahalla.db`.
 person plus up to five computers, or mixed with friends). Computers are always ready, play their own
 turns after the animations, bid in auctions and answer trade offers. They see only the board and
 their own cash. The host removes one with **Remove**.
+
+How they play (`src/server/bot.ts`):
+- They keep enough cash for the worst rent 2–12 spaces ahead.
+- They value deeds that complete their own set or block yours.
+- They build evenly, rushing every set to level 3 (they mortgage spare deeds to do it).
+- They take a bank loan before selling buildings.
+- They offer set-for-set swaps, asking a person only once.
+
+In 1,000 simulated games, two of these computers beat two of the previous simple ones about 57% of
+the time.
+
+**Pause.** During a game the host can press **Pause**. This stops every clock and the computers until
+the host presses **Resume**.
 
 No accounts are needed. Each browser keeps a private reconnect key, separate from the invite link.
 Refreshing or briefly losing the connection brings you back to the same seat, money and pending
@@ -162,6 +175,7 @@ assets/figures/  optional replacement .glb figures (see README there)
   - Turn-flow actions must match the latest sequence number, so double clicks are dropped.
   - Late bids are rejected by deadline and by phase.
   - The deck order and the random-number state are never sent to browsers.
+- **Auctions** open at half the printed price; each later bid must beat the high bid.
 - **Timers.** Turn 45 s, purchase 30 s (then auction), auction 15 s after the last higher bid,
   debt 90 s, trade offer 45 s.
   - Idle turns roll automatically.

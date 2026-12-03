@@ -171,27 +171,28 @@ describe('buying and auctions', () => {
     assert.equal(t.s.props[3].owner, null); assert.equal(t.p('p0').cash, 1500);
     t.fails('p0', { t: 'skip' }, /.+/);
   });
-  test('decline opens an auction for everyone; bids must rise, be backed by cash; 15 s resets on each bid', () => {
+  test('decline opens an auction for everyone; opening bid half the price, bids must rise, be backed by cash; 15 s resets on each bid', () => {
     const t = t2().act('p0', { t: 'roll' }, [1, 2]).act('p0', { t: 'decline' });
     assert.equal(t.phase, 'auction'); assert.equal(t.s.auction!.tile, 3);
     t.fails('p1', { t: 'bid', amount: 0 }, /at least 1/);
-    t.act('p0', { t: 'bid', amount: 1 });
-    t.fails('p1', { t: 'bid', amount: 1 }, /more than/);
-    t.fails('p1', { t: 'bid', amount: 1.5 }, /whole/);
+    t.fails('p1', { t: 'bid', amount: 29 }, /opening bid is at least 30,000/);
+    t.act('p0', { t: 'bid', amount: 30 });
+    t.fails('p1', { t: 'bid', amount: 30 }, /more than/);
+    t.fails('p1', { t: 'bid', amount: 30.5 }, /whole/);
     t.fails('p1', { t: 'bid', amount: 1501 }, /cash/);
-    t.act('p1', { t: 'bid', amount: 5 });
+    t.act('p1', { t: 'bid', amount: 31 });
     assert.equal(t.wait(14000), null);
-    t.act('p0', { t: 'bid', amount: 10 });
+    t.act('p0', { t: 'bid', amount: 40 });
     assert.equal(t.wait(14000), null, 'clock restarted by the new bid');
     assert.ok(t.wait(1001));
-    assert.equal(t.s.props[3].owner, 'p0'); assert.equal(t.p('p0').cash, 1490); assert.equal(t.p('p1').cash, 1500);
+    assert.equal(t.s.props[3].owner, 'p0'); assert.equal(t.p('p0').cash, 1460); assert.equal(t.p('p1').cash, 1500);
     assert.equal(t.phase, 'postRoll');
     t.fails('p1', { t: 'bid', amount: 50 }, /No auction/);
   });
   test('a late bid after the deadline is rejected', () => {
     const t = t2().act('p0', { t: 'roll' }, [1, 2]).act('p0', { t: 'decline' });
     t.now += 15001;
-    t.fails('p1', { t: 'bid', amount: 5 }, /closed/);
+    t.fails('p1', { t: 'bid', amount: 30 }, /closed/);
   });
   test('zero bids leave the deed with the bank', () => {
     const t = t2().act('p0', { t: 'roll' }, [1, 2]).act('p0', { t: 'decline' });
@@ -208,7 +209,7 @@ describe('buying and auctions', () => {
     assert.equal(t.phase, 'auction'); assert.equal(t.s.auction!.tile, 6);
   });
   test('auction keeps the doubles roll for the current player', () => {
-    const t = t2().act('p0', { t: 'roll' }, [3, 3]).act('p0', { t: 'decline' }).act('p1', { t: 'bid', amount: 7 });
+    const t = t2().act('p0', { t: 'roll' }, [3, 3]).act('p0', { t: 'decline' }).act('p1', { t: 'bid', amount: 100 });
     t.wait(15000);
     assert.equal(t.s.props[6].owner, 'p1'); assert.equal(t.cur, 'p0'); assert.ok(t.s.canRollAgain);
   });
@@ -682,5 +683,26 @@ describe('every deed', () => {
       bought++;
     }
     assert.equal(bought, DEEDS.length);
+  });
+});
+
+describe('host pause', () => {
+  test('only the host pauses; everything waits, including the clock, until the host resumes', () => {
+    const t = new Table(newGame(2));
+    t.fails('p1', { t: 'pause' }, /Only the host/);
+    t.now += 5000;
+    t.act('p0', { t: 'pause' });
+    assert.equal(t.s.pausedBy, 'p0'); assert.equal(t.s.timer!.deadline, null);
+    t.fails('p0', { t: 'roll' }, /paused by P0/);
+    t.fails('p0', { t: 'pause' }, /paused/);
+    assert.equal(t.wait(10 * 60000), null, 'no timeout while paused');
+    // a reconnect does not undo the host's pause
+    assert.equal(resumeTimers(t.s, t.now), t.s);
+    t.fails('p1', { t: 'resume' }, /Only the host/);
+    t.act('p0', { t: 'resume' });
+    assert.equal(t.s.pausedBy, null);
+    assert.equal(t.s.timer!.deadline, t.now + t.s.settings.turnMs - 5000, 'the clock keeps the time that was left');
+    t.act('p0', { t: 'roll' }, [1, 2]);
+    t.fails('p0', { t: 'resume' }, /not paused/);
   });
 });

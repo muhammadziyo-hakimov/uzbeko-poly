@@ -95,7 +95,7 @@ describe('games played only by computers', () => {
     assert.equal(botMove(s)!.action.t, 'acceptTrade');
   });
 
-  test('a computer one deed short of a set offers 3× to another computer, once per turn, never to a person', () => {
+  test('a computer one deed short of a set offers 3× cash to another computer only, once per turn', () => {
     let s = lobby(2);
     s = act(s, 'h', { t: 'start' });
     const [b1, b2] = s.players.filter(p => p.bot);
@@ -107,5 +107,29 @@ describe('games played only by computers', () => {
     assert.equal(botMove(s)!.action.t, 'endTurn');
     s.log.push({ n: 0, seq: 0, text: '', kind: 'turn' }); s.props[3].owner = 'h';
     assert.equal(botMove(s)!.action.t, 'endTurn');
+  });
+
+  test('a computer offers a person a set-for-set swap once, and waits for the answer', () => {
+    let s = act(lobby(1), 'h', { t: 'start' });
+    const b = s.players.find(p => p.bot)!;
+    s.turn = s.players.indexOf(b); s.phase = 'postRoll'; b.cash = 600;
+    s.props[1].owner = b.id; s.props[3].owner = 'h'; // set A: the bot needs 3
+    s.props[4].owner = 'h'; s.props[5].owner = b.id; // set B: the person needs 5
+    assert.deepEqual(botMove(s)!.action, { t: 'proposeTrade', to: 'h', giveCash: 0, giveTiles: [5], getCash: 0, getTiles: [3] });
+    s = applyAction(s, b.id, botMove(s)!.action, at).state;
+    assert.equal(botMove(s), null, 'the bot waits instead of ending its turn');
+    s = act(s, 'h', { t: 'rejectTrade', tradeId: s.trade!.id });
+    s.log.push({ n: 0, seq: 0, text: '', kind: 'turn' });
+    assert.equal(botMove(s)!.action.t, 'endTurn', 'a person is not asked again');
+  });
+
+  test('with a complete set, a computer mortgages a spare deed to build up to level 3', () => {
+    let s = act(lobby(1), 'h', { t: 'start' });
+    const b = s.players.find(p => p.bot)!;
+    s.turn = s.players.indexOf(b); s.phase = 'postRoll'; b.cash = 40;
+    s.props[1].owner = b.id; s.props[3].owner = b.id; s.props[6].owner = b.id; // set A + a station
+    assert.deepEqual(botMove(s)!.action, { t: 'mortgage', tile: 6 });
+    s = applyAction(s, b.id, botMove(s)!.action, at).state;
+    assert.equal(botMove(s)!.action.t, 'build');
   });
 });

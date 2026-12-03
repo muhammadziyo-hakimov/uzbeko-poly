@@ -109,7 +109,7 @@ export function RulesRef() {
       <ul>
         <li>Everyone starts with <b>{som(START_CASH)}</b>. Pass or land on Caravan Gate (00): collect 200,000 once. Only you see your own cash.</li>
         <li>Roll two dice and move clockwise round {BOARD_SIZE} spaces. Doubles roll again; a third doubles sends you straight to Customs ({TILES[CUSTOMS_TILE].label}).</li>
-        <li>Unowned deed: <b>buy it</b>, <b>skip it</b> (it stays with the bank) or send it to a <b>15-second auction</b> open to everyone (including you). Bids start at 1,000 soʻm.</li>
+        <li>Unowned deed: <b>buy it</b>, <b>skip it</b> (it stays with the bank) or send it to a <b>15-second auction</b> open to everyone (including you). The opening bid is half the printed price.</li>
         <li>Owned deed: rent is charged automatically. A complete, unmortgaged colour set doubles bare-site rent.</li>
         <li>Build stalls (levels 1–4) then a covered bazaar hall (5), evenly across a set. Selling refunds half.</li>
         <li>Mortgage for half the price (sell the set's buildings first); redeem for that +10%.</li>

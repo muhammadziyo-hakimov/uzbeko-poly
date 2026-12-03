@@ -79,6 +79,8 @@ export interface GameState {
   lastCard: { deck: DeckId; id: string; by: string; n: number } | null;
   timer: Timer | null;
   paused: boolean;
+  /** Set when the host paused the game on purpose: only the host's resume restarts it (not a reconnect). */
+  pausedBy?: string | null;
   log: LogEntry[];
   logN: number;
   winner: string | null;
@@ -97,6 +99,8 @@ export type Action =
   | { t: 'leave' }
   | { t: 'kick'; pid: string }
   | { t: 'addBot' }
+  | { t: 'pause' }
+  | { t: 'resume' }
   | { t: 'roll' }
   | { t: 'rollDoubles' }
   | { t: 'payFine' }
@@ -178,7 +182,7 @@ export function createGame(code: string, now: number, seed: number, settings: Pa
     v: STATE_VERSION, code, seq: 0, act: 0, phase: 'lobby', createdAt: now, updatedAt: now, hostId: null, players: [], turn: 0, props,
     dice: null, rolls: 0, doublesCount: 0, canRollAgain: false, landingRoll: 0, pendingBuy: null, auction: null,
     debt: null, trade: null, decks: { news: { draw: deckCards('news'), discard: [] }, post: { draw: deckCards('post'), discard: [] } },
-    lastCard: null, timer: null, paused: false, log: [], logN: 0, winner: null, decisive: null, standings: null,
+    lastCard: null, timer: null, paused: false, pausedBy: null, log: [], logN: 0, winner: null, decisive: null, standings: null,
     bankruptOrder: [], settings: { ...DEFAULT_SETTINGS, ...settings }, rng: seed | 0, game: 0,
   };
 }
@@ -420,7 +424,8 @@ export function applyAction(s0: GameState, pid: string | null, a: Action, ctx: C
   const ev: GameEvent[] = [];
   if (!pid) fail('Spectators cannot act.');
   const me = P(s, pid!);
-  if (me.bankrupt && a.t !== 'rematch') fail('You are out of this match.');
+  if (me.bankrupt && a.t !== 'rematch' && a.t !== 'pause' && a.t !== 'resume') fail('You are out of this match.');
+  if (s.pausedBy && a.t !== 'resume') fail(`The game is paused by ${name(s, s.pausedBy)}.`);
   handle(s, me, a, ctx, ev);
   return { state: commit(s, ctx.now, true), events: ev };
 }
@@ -499,6 +504,23 @@ function handle(s: GameState, p: Player, a: Action, ctx: Ctx, ev: GameEvent[]) {
       addLog(s, 'Rematch! Everyone is back on the benches.', 'lobby', p.id);
       return;
     }
+    case 'pause': {
+      if (s.phase === 'lobby' || s.phase === 'gameOver') fail('There is no game to pause.');
+      if (s.hostId !== p.id) fail('Only the host can pause the game.');
+      if (s.paused) fail('The game is already paused.');
+      freeze(s, now);
+      s.pausedBy = p.id;
+      addLog(s, `${p.name} paused the game.`, 'pause', p.id);
+      return;
+    }
+    case 'resume': {
+      if (!s.pausedBy) fail('The game is not paused.');
+      if (s.hostId !== p.id) fail('Only the host can resume the game.');
+      s.pausedBy = null;
+      thaw(s, now);
+      addLog(s, `${p.name} resumed the game.`, 'pause', p.id);
+      return;
+    }
     case 'roll': {
       if (s.phase === 'preRoll') {
         requireTurn(s, p, 'preRoll');
@@ -559,6 +581,7 @@ function handle(s: GameState, p: Player, a: Action, ctx: Ctx, ev: GameEvent[]) {
       if (!s.timer || s.timer.deadline === null || now >= s.timer.deadline) fail('The auction has closed.');
       const amt = a.amount;
       if (!Number.isInteger(amt) || amt < 1) fail('Bids are whole units of at least 1.');
+      if (!s.auction!.bidder && amt < minBid(s.auction!)) fail(`The opening bid is at least ${formatSom(minBid(s.auction!))}: half the price.`);
       if (amt <= s.auction!.high) fail(`Bid more than ${formatSom(s.auction!.high)}.`);
       if (amt > p.cash) fail('You cannot bid more cash than you hold.');
       s.auction!.high = amt; s.auction!.bidder = p.id; s.auction!.bids += 1;
@@ -1005,6 +1028,9 @@ function settle(s: GameState, p: Player, now: number, _ev: GameEvent[]) {
   setPhase(s, 'postRoll', now);
 }
 
+/** The lowest bid allowed now: half the printed price to open, then anything above the high bid. */
+export const minBid = (a: Auction) => (a.bidder ? a.high + 1 : Math.ceil(TILES[a.tile].price! / 2));
+
 function startAuction(s: GameState, tile: number, now: number) {
   s.pendingBuy = null;
   s.auction = { tile, high: 0, bidder: null, bids: 0 };
@@ -1154,24 +1180,33 @@ export function applyTimeout(s0: GameState, ctx: Ctx): { state: GameState; event
   return { state: commit(s, now, true), events: ev };
 }
 
-export function pauseTimers(s0: GameState, now: number): GameState {
-  if (s0.paused) return s0;
-  const s = structuredClone(s0);
+function freeze(s: GameState, now: number) {
   s.paused = true;
   for (const t of [s.timer, s.trade]) {
     if (t && t.deadline !== null) { t.remaining = Math.max(1000, t.deadline - now); t.deadline = null; }
   }
-  addLog(s, 'Everyone stepped away: timers are paused.', 'timer');
-  return commit(s, now);
 }
 
-export function resumeTimers(s0: GameState, now: number): GameState {
-  if (!s0.paused) return s0;
-  const s = structuredClone(s0);
+function thaw(s: GameState, now: number) {
   s.paused = false;
   for (const t of [s.timer, s.trade]) {
     if (t && t.remaining !== null) { t.deadline = now + t.remaining; t.remaining = null; }
   }
+}
+
+export function pauseTimers(s0: GameState, now: number): GameState {
+  if (s0.paused) return s0;
+  const s = structuredClone(s0);
+  freeze(s, now);
+  addLog(s, 'Everyone stepped away: timers are paused.', 'timer');
+  return commit(s, now);
+}
+
+/** A person came back. A pause the host chose stays until the host resumes. */
+export function resumeTimers(s0: GameState, now: number): GameState {
+  if (!s0.paused || s0.pausedBy) return s0;
+  const s = structuredClone(s0);
+  thaw(s, now);
   if (s.phase !== 'lobby' && s.phase !== 'gameOver') addLog(s, 'A player is back: timers resume.', 'timer');
   return commit(s, now);
 }
@@ -1212,7 +1247,7 @@ function resetToLobby(s: GameState) {
   for (const x of s.players) Object.assign(x, { cash: START_CASH, pos: 0, detained: false, jailTries: 0, bankrupt: false, ready: !!x.bot, loan: null, loansTaken: 0 });
   s.props = {};
   for (const id of DEEDS) s.props[id] = { owner: null, mortgaged: false, level: 0 };
-  Object.assign(s, { phase: 'lobby', turn: 0, dice: null, doublesCount: 0, canRollAgain: false, landingRoll: 0, pendingBuy: null, auction: null, debt: null, trade: null, lastCard: null, timer: null, winner: null, decisive: null, standings: null, bankruptOrder: [] });
+  Object.assign(s, { phase: 'lobby', turn: 0, dice: null, doublesCount: 0, canRollAgain: false, landingRoll: 0, pendingBuy: null, auction: null, debt: null, trade: null, lastCard: null, timer: null, pausedBy: null, winner: null, decisive: null, standings: null, bankruptOrder: [] });
   s.decks = { news: { draw: deckCards('news'), discard: [] }, post: { draw: deckCards('post'), discard: [] } };
 }
 

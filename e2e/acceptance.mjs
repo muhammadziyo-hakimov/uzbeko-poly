@@ -140,9 +140,9 @@ await click(P[2], /^Roll dice/);
 await phaseIs(P[2], 'buy');
 await click(P[2], /^Auction instead/);
 await phaseIs(A, 'auction');
-await P[3].getByLabel('Your bid').fill('10');
+await P[3].getByLabel('Your bid').fill('50');
 await P[3].getByRole('button', { name: 'Bid', exact: true }).click();
-await until(A, async () => (await st(A)).auction?.high === 10, 'bid 10');
+await until(A, async () => (await st(A)).auction?.high === 50, 'opening bid 50 (half the price)');
 // refresh a player during the auction; the others keep the auction alive with small raises meanwhile
 let reloading = true;
 const keepAlive = (async () => {

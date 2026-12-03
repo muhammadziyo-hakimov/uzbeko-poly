@@ -6,7 +6,7 @@ import { TILES, CUSTOMS_FINE, BOARD_SIZE, LOAN_MIN, LOAN_MAX, LOAN_LIMIT, LOAN_M
 import { CARD_BY_ID, DECK_NAMES } from '../../shared/cards.ts';
 import { PIECE_BY_ID } from '../../shared/pieces.ts';
 import { REACTIONS } from '../../shared/protocol.ts';
-import { liquidity, canTakeLoan, canRepayLoan, loanSpacesLeft, type GameState } from '../../shared/engine.ts';
+import { liquidity, canTakeLoan, canRepayLoan, loanSpacesLeft, minBid, type GameState } from '../../shared/engine.ts';
 import { CardArt } from './art.tsx';
 import { Modal, PlayerTag, TimerRing, som, useMe, current, SomInput } from './common.tsx';
 import { DeedBody, DeedModal, Portfolio, SpacesList, TradePanel, TradeOffer } from './Deed.tsx';
@@ -84,10 +84,18 @@ export function ActionDock() {
   if (!s || s.phase === 'lobby' || s.phase === 'gameOver') return null;
   const cur = current(s)!;
   const mine = me && cur.id === me.id;
+  const host = !!me && s.hostId === me.id;
+  const pauser = s.players.find(p => p.id === s.pausedBy);
   const t = s.timer;
   let body: React.ReactNode;
   // While dice, walks and cards are still being shown, the snapshot on screen is not the latest one: no buttons yet.
   if (busy) body = <p className="waiting busy">…</p>;
+  else if (pauser) body = (
+    <div className="acts">
+      <p className="prompt">{pauser.name} paused the game. {host ? 'Press Resume when everyone is back.' : 'Only the host can resume it.'}</p>
+      {host && <button className="btn primary big" onClick={() => act({ t: 'resume' })}>Resume</button>}
+    </div>
+  );
   else if (s.phase === 'auction') body = <AuctionPanel />;
   else if (s.phase === 'debt' && s.debt?.debtor === me?.id) body = <DebtPanel />;
   else if (!mine) body = <p className="waiting">{waitingText(s)}</p>;
@@ -132,7 +140,8 @@ export function ActionDock() {
         {me && <span className="mycash">{som(me.cash)}</span>}
         {me?.loan && <LoanChip />}
         {t && <TimerRing deadline={t.deadline} remaining={t.remaining} duration={t.duration} label={s.phase === 'auction' ? 'Auction closes' : 'Decision timer'} />}
-        {s.paused && <span className="paused">Paused — everyone stepped away</span>}
+        {s.paused && <span className="paused">{pauser ? 'Paused' : 'Paused — everyone stepped away'}</span>}
+        {host && !s.paused && <button className="btn ghost small" onClick={() => act({ t: 'pause' })} title="Stop the clock and the computers until you resume">Pause</button>}
       </div>
       <MiniFeed />
       <div className="dock-main">
@@ -170,17 +179,18 @@ function AuctionPanel() {
   const tile = TILES[a.tile];
   const bidder = s.players.find(p => p.id === a.bidder);
   const canBid = me && !me.bankrupt;
-  const quick = [1, 10, 50, 100].map(n => a.high + n);
+  const min = minBid(a);
+  const quick = a.bidder ? [1, 10, 50, 100].map(n => a.high + n) : [0, 10, 50, 100].map(n => min + n);
   return (
     <div className="auction" aria-live="polite">
       <p className="prompt">Auction: <button className="link" onClick={() => useStore.setState({ deed: tile.id })}>{tile.label} {tile.name}</button> · list {formatShort(tile.price!)}</p>
-      <p className="highbid">{bidder ? <>High bid <b>{som(a.high)}</b> by <PlayerTag p={bidder} /></> : 'No bids yet. Bidding starts at 1,000 soʻm.'}</p>
+      <p className="highbid">{bidder ? <>High bid <b>{som(a.high)}</b> by <PlayerTag p={bidder} /></> : <>No bids yet. Opening bid: <b>{som(min)}</b> (half the price).</>}</p>
       {canBid && (
         <div className="acts">
           {quick.map(v => <button key={v} className="btn small" disabled={v > me!.cash} onClick={() => act({ t: 'bid', amount: v })}>{formatShort(v)}</button>)}
           <span className="bidrow">
             <SomInput id="bid" label="Your bid" value={custom} onChange={setCustom} max={me!.cash} />
-            <button className="btn primary small" disabled={custom <= a.high || custom > me!.cash} onClick={() => act({ t: 'bid', amount: custom })}>Bid</button>
+            <button className="btn primary small" disabled={custom < min || custom > me!.cash} onClick={() => act({ t: 'bid', amount: custom })}>Bid</button>
           </span>
           <p className="hint">Up to {som(me!.cash)}. Closes 15 s after the last higher bid.</p>
         </div>
