@@ -111,6 +111,7 @@ export function ActionDock() {
         <p className="prompt">Buy <button className="link" onClick={() => useStore.setState({ deed: tile.id })}>{tile.label} {tile.name}</button> for {som(tile.price!)}?</p>
         <button className="btn primary" onClick={() => act({ t: 'buy' })}>Buy <kbd>B</kbd></button>
         <button className="btn" onClick={() => act({ t: 'decline' })}>Auction instead <kbd>A</kbd></button>
+        <button className="btn" onClick={() => act({ t: 'skip' })}>Skip <kbd>N</kbd></button>
       </div>
     );
   } else if (s.phase === 'postRoll') {
@@ -407,6 +408,7 @@ export function useShortcuts() {
         else if (s.phase === 'postRoll' && s.canRollAgain) act({ t: 'roll' });
       } else if (mine && k === 'b' && s.phase === 'buy') act({ t: 'buy' });
       else if (mine && k === 'a' && s.phase === 'buy') act({ t: 'decline' });
+      else if (mine && k === 'n' && s.phase === 'buy') act({ t: 'skip' });
       else if (mine && k === 'e' && s.phase === 'postRoll' && !s.canRollAgain) act({ t: 'endTurn' });
       else return;
       e.preventDefault();

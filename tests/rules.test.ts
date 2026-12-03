@@ -163,6 +163,14 @@ describe('buying and auctions', () => {
     t.act('p0', { t: 'buy' });
     assert.equal(t.s.props[3].owner, 'p0'); assert.equal(t.p('p0').cash, 1440);
   });
+  test('skip leaves the deed with the bank: no auction, no payment, the turn goes on', () => {
+    const t = t2().act('p0', { t: 'roll' }, [1, 2]);
+    t.fails('p1', { t: 'skip' }, /not your turn/);
+    t.act('p0', { t: 'skip' });
+    assert.equal(t.phase, 'postRoll'); assert.equal(t.s.auction, null); assert.equal(t.s.pendingBuy, null);
+    assert.equal(t.s.props[3].owner, null); assert.equal(t.p('p0').cash, 1500);
+    t.fails('p0', { t: 'skip' }, /.+/);
+  });
   test('decline opens an auction for everyone; bids must rise, be backed by cash; 15 s resets on each bid', () => {
     const t = t2().act('p0', { t: 'roll' }, [1, 2]).act('p0', { t: 'decline' });
     assert.equal(t.phase, 'auction'); assert.equal(t.s.auction!.tile, 3);

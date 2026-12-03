@@ -24,7 +24,7 @@ npm start          # http://localhost:3000  (game + realtime endpoint on one ori
 | Command | What it does |
 |---|---|
 | `npm run dev` | Rebuilds the client on change and restarts the server on change (port 3000) |
-| `npm test` | Rules-engine tests: 90 tests with deterministic dice and decks |
+| `npm test` | Rules-engine tests: 91 tests with deterministic dice and decks |
 | `npm run typecheck` | TypeScript check |
 | `npm run acceptance` | Four-browser acceptance session. Needs `npm run build` and an installed Chrome. Starts its own server on port 3210 |
 

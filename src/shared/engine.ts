@@ -99,6 +99,7 @@ export type Action =
   | { t: 'payFine' }
   | { t: 'buy' }
   | { t: 'decline' }
+  | { t: 'skip' }
   | { t: 'bid'; amount: number }
   | { t: 'build'; tile: number }
   | { t: 'sell'; tile: number }
@@ -143,7 +144,7 @@ export const MAX_PLAYERS = 6;
 export const MIN_PLAYERS = 2;
 const LOG_KEEP = 120;
 /** Flow actions that must be based on the latest committed state (guards double clicks). */
-export const SEQ_GUARDED: Action['t'][] = ['roll', 'rollDoubles', 'payFine', 'buy', 'decline', 'endTurn', 'settleDebt', 'concede', 'start', 'rematch', 'takeLoan', 'repayLoan'];
+export const SEQ_GUARDED: Action['t'][] = ['roll', 'rollDoubles', 'payFine', 'buy', 'decline', 'skip', 'endTurn', 'settleDebt', 'concede', 'start', 'rematch', 'takeLoan', 'repayLoan'];
 
 // ---------- RNG ----------
 function nextRand(s: GameState) {
@@ -528,6 +529,14 @@ function handle(s: GameState, p: Player, a: Action, ctx: Ctx, ev: GameEvent[]) {
       const tile = s.pendingBuy ?? fail('Nothing to decline.');
       addLog(s, `${p.name} passed on ${tn(tile)}. Auction opens!`, 'auction', p.id);
       startAuction(s, tile, now);
+      return;
+    }
+    case 'skip': {
+      requireTurn(s, p, 'buy');
+      const tile = s.pendingBuy ?? fail('Nothing to skip.');
+      addLog(s, `${p.name} skipped ${tn(tile)}. It stays with the bank.`, 'buy', p.id);
+      s.pendingBuy = null;
+      settle(s, p, now, ev);
       return;
     }
     case 'bid': {

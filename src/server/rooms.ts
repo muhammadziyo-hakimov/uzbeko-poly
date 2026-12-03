@@ -212,7 +212,7 @@ export function sanitizeAction(a: any): Action | null {
       return typeof a.to === 'string' && CASH(a.giveCash) && CASH(a.getCash) && TILES(a.giveTiles) && TILES(a.getTiles)
         ? { t: 'proposeTrade', to: a.to, giveCash: a.giveCash, getCash: a.getCash, giveTiles: a.giveTiles, getTiles: a.getTiles } : null;
     case 'acceptTrade': case 'rejectTrade': return typeof a.tradeId === 'string' ? { t: a.t, tradeId: a.tradeId } : null;
-    case 'start': case 'leave': case 'roll': case 'rollDoubles': case 'payFine': case 'buy': case 'decline':
+    case 'start': case 'leave': case 'roll': case 'rollDoubles': case 'payFine': case 'buy': case 'decline': case 'skip':
     case 'cancelTrade': case 'settleDebt': case 'concede': case 'endTurn': case 'rematch': case 'repayLoan':
       return { t: a.t };
     default: return null;
