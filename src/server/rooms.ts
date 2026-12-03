@@ -9,10 +9,12 @@ import { animMs } from '../shared/timing.ts';
 import { isPieceId } from '../shared/pieces.ts';
 import { CODE_ALPHABET, CODE_LENGTH, REACTIONS, type ActRes, type StateMsg } from '../shared/protocol.ts';
 import type { Store, Secrets } from './db.ts';
+import { botMove } from './bot.ts';
 
 const hash = (t: string) => createHash('sha256').update(t).digest('hex');
 const ACTION_KEEP = 500;
 const HOST_GRACE_MS = 20000;
+const BOT_THINK_MS = 900; // pause after the animations before a computer player moves
 
 /** `state` goes to one socket: each seat gets its own view (other players' cash is hidden). */
 export interface Broadcaster { state(socketId: string, msg: StateMsg): void; reaction(code: string, pid: string, text: string): void }
@@ -23,12 +25,19 @@ function allowForAnimation(s: GameState, events: GameEvent[]) {
   if (ms && s.timer && s.timer.deadline !== null) s.timer.deadline += ms;
 }
 
+/** Rules context; test hooks may queue fixed dice. */
+function ctxFor(room: Room, now: number) {
+  const forced = room.secrets.forcedDice;
+  return { now, dice: forced?.length ? () => forced.shift()! : undefined };
+}
+
 export class Room {
   state: GameState;
   secrets: Secrets;
   sockets = new Map<string, string | null>(); // socket id -> player id (null = spectator)
   hostTimer: NodeJS.Timeout | null = null;
   lastReaction = new Map<string, number>();
+  botAt = 0; // earliest time a computer player may move
   constructor(state: GameState, secrets: Secrets) { this.state = state; this.secrets = secrets; }
   connectedPids() { return new Set([...this.sockets.values()].filter((x): x is string => !!x)); }
 }
@@ -76,6 +85,7 @@ export class RoomManager {
     }
     this.store.save(next, room.secrets);
     const now = Date.now();
+    room.botAt = now + animMs(events) + BOT_THINK_MS;
     for (const [socketId, pid] of room.sockets) this.out.state(socketId, { state: publicView(next, pid), events, now });
   }
 
@@ -100,8 +110,9 @@ export class RoomManager {
     room.sockets.delete(socketId);
     if (!pid || room.connectedPids().has(pid)) return;
     let s = setConnected(room.state, pid, false, Date.now());
-    const seated = s.players.filter(p => !p.bankrupt);
-    if (seated.every(p => !p.connected) && s.phase !== 'lobby' && s.phase !== 'gameOver') s = pauseTimers(s, Date.now());
+    // Pause when no person is watching: while computers still play, a bankrupt person watching counts too.
+    const people = s.players.filter(p => !p.bot && (!p.bankrupt || s.players.some(b => b.bot && !b.bankrupt)));
+    if (people.every(p => !p.connected) && s.phase !== 'lobby' && s.phase !== 'gameOver') s = pauseTimers(s, Date.now());
     if (s !== room.state) this.commit(room, s, []);
     if (room.state.hostId === pid) {
       if (room.hostTimer) clearTimeout(room.hostTimer);
@@ -138,9 +149,7 @@ export class RoomManager {
       return { ok: false, error: 'The table changed before your click arrived. Check the board and try again.' };
     }
     try {
-      const forced = room.secrets.forcedDice;
-      const ctx = { now: Date.now(), dice: forced?.length ? () => forced.shift()! : undefined };
-      const r = applyAction(room.state, pid, action, ctx);
+      const r = applyAction(room.state, pid, action, ctxFor(room, Date.now()));
       allowForAnimation(r.state, r.events);
       if (action.t === 'leave') this.dropTokens(room, pid);
       if (action.t === 'kick') this.dropTokens(room, action.pid);
@@ -172,14 +181,28 @@ export class RoomManager {
       const d = nextDeadline(room.state);
       if (d !== null && d <= now) {
         try {
-          const forced = room.secrets.forcedDice;
-          const r = applyTimeout(room.state, { now, dice: forced?.length ? () => forced.shift()! : undefined });
+          const r = applyTimeout(room.state, ctxFor(room, now));
           if (r) { allowForAnimation(r.state, r.events); this.commit(room, r.state, r.events); }
         } catch (e) {
           console.error('[tick] timeout failed', room.state.code, e);
         }
       }
+      if (now >= room.botAt) this.botStep(room, now);
       if (!room.sockets.size && now - room.state.updatedAt > 30 * 60000) this.rooms.delete(room.state.code);
+    }
+  }
+
+  /** Let one computer player make its move. On a failure the phase timer resolves the turn instead. */
+  botStep(room: Room, now: number) {
+    const m = botMove(room.state);
+    if (!m) return;
+    try {
+      const r = applyAction(room.state, m.pid, m.action, ctxFor(room, now));
+      allowForAnimation(r.state, r.events);
+      this.commit(room, r.state, r.events);
+    } catch (e) {
+      console.error('[bot] move failed', room.state.code, m.action.t, e);
+      room.botAt = now + 5000;
     }
   }
 
@@ -212,7 +235,7 @@ export function sanitizeAction(a: any): Action | null {
       return typeof a.to === 'string' && CASH(a.giveCash) && CASH(a.getCash) && TILES(a.giveTiles) && TILES(a.getTiles)
         ? { t: 'proposeTrade', to: a.to, giveCash: a.giveCash, getCash: a.getCash, giveTiles: a.giveTiles, getTiles: a.getTiles } : null;
     case 'acceptTrade': case 'rejectTrade': return typeof a.tradeId === 'string' ? { t: a.t, tradeId: a.tradeId } : null;
-    case 'start': case 'leave': case 'roll': case 'rollDoubles': case 'payFine': case 'buy': case 'decline': case 'skip':
+    case 'start': case 'leave': case 'addBot': case 'roll': case 'rollDoubles': case 'payFine': case 'buy': case 'decline': case 'skip':
     case 'cancelTrade': case 'settleDebt': case 'concede': case 'endTurn': case 'rematch': case 'repayLoan':
       return { t: a.t };
     default: return null;

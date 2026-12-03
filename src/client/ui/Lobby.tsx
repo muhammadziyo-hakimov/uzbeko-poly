@@ -74,9 +74,9 @@ export function LobbyPanel() {
             <li key={p.id} className="seat" style={{ ['--pc' as any]: info.color }}>
               <PlayerTag p={p} />
               <span className="seat-piece">{info.label}</span>
-              <span className={`ready ${p.ready || p.id === s.hostId ? 'yes' : ''}`}>{p.id === s.hostId ? 'host' : p.ready ? 'ready' : 'not ready'}</span>
+              <span className={`ready ${p.ready || p.id === s.hostId ? 'yes' : ''}`}>{p.bot ? 'computer' : p.id === s.hostId ? 'host' : p.ready ? 'ready' : 'not ready'}</span>
               {!p.connected && <span className="away">away</span>}
-              {host && p.id !== me?.id && !p.connected && <button className="btn ghost small" onClick={() => act({ t: 'kick', pid: p.id })}>Clear seat</button>}
+              {host && p.id !== me?.id && (p.bot || !p.connected) && <button className="btn ghost small" onClick={() => act({ t: 'kick', pid: p.id })}>{p.bot ? 'Remove' : 'Clear seat'}</button>}
             </li>
           );
         })}
@@ -91,10 +91,11 @@ export function LobbyPanel() {
           <div className="row">
             <button className="btn ghost small" onClick={() => useStore.setState({ panel: 'lineup', lineupFocus: me.piece })}>Inspect my figure</button>
             {!host && <button className={`btn ${me.ready ? '' : 'primary'}`} onClick={() => act({ t: 'ready', ready: !me.ready })}>{me.ready ? 'Not ready' : "I'm ready"}</button>}
+            {host && <button className="btn small" disabled={s.players.length >= MAX_PLAYERS} onClick={() => act({ t: 'addBot' })}>Add computer</button>}
             {host && <button className="btn primary big" disabled={s.players.length < 2 || !ready} onClick={() => act({ t: 'start' })}>Start the game</button>}
             <button className="btn ghost small" onClick={() => act({ t: 'leave' })}>Leave seat</button>
           </div>
-          {host && (s.players.length < 2 ? <p className="hint">Invite at least one friend to start.</p> : !ready && <p className="hint">Waiting for everyone to press “I'm ready”.</p>)}
+          {host && (s.players.length < 2 ? <p className="hint">Invite a friend or add a computer player to start.</p> : !ready && <p className="hint">Waiting for everyone to press “I'm ready”.</p>)}
         </div>
       )}
       <details className="rules-mini"><summary>Rules in one minute</summary><RulesRef /></details>

@@ -24,7 +24,7 @@ npm start          # http://localhost:3000  (game + realtime endpoint on one ori
 | Command | What it does |
 |---|---|
 | `npm run dev` | Rebuilds the client on change and restarts the server on change (port 3000) |
-| `npm test` | Rules-engine tests: 91 tests with deterministic dice and decks |
+| `npm test` | Rules-engine and computer-player tests: 101 tests with deterministic dice and decks |
 | `npm run typecheck` | TypeScript check |
 | `npm run acceptance` | Four-browser acceptance session. Needs `npm run build` and an installed Chrome. Starts its own server on port 3210 |
 
@@ -42,6 +42,11 @@ The main setting is `DATA_DIR`, the folder that holds `mahalla.db`.
 3. Everyone picks a nickname and a piece. Friend 1–4 follow the order of your four photos. The
    teapot and carved rook are for extra guests. Each piece can be reserved by only one seat.
 4. Friends press **I'm ready**. The host presses **Start the game**.
+
+**Computer players.** The host can press **Add computer** in the lobby to fill any empty seat (one
+person plus up to five computers, or mixed with friends). Computers are always ready, play their own
+turns after the animations, bid in auctions and answer trade offers. They see only the board and
+their own cash. The host removes one with **Remove**.
 
 No accounts are needed. Each browser keeps a private reconnect key, separate from the invite link.
 Refreshing or briefly losing the connection brings you back to the same seat, money and pending

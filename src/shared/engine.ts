@@ -24,6 +24,8 @@ export interface Player {
   ready: boolean;
   loan: Loan | null;
   loansTaken: number;
+  /** A computer player: the server plays its turns (see server/bot.ts). Always ready and connected. */
+  bot?: boolean;
 }
 
 /**
@@ -94,6 +96,7 @@ export type Action =
   | { t: 'start' }
   | { t: 'leave' }
   | { t: 'kick'; pid: string }
+  | { t: 'addBot' }
   | { t: 'roll' }
   | { t: 'rollDoubles' }
   | { t: 'payFine' }
@@ -144,7 +147,7 @@ export const MAX_PLAYERS = 6;
 export const MIN_PLAYERS = 2;
 const LOG_KEEP = 120;
 /** Flow actions that must be based on the latest committed state (guards double clicks). */
-export const SEQ_GUARDED: Action['t'][] = ['roll', 'rollDoubles', 'payFine', 'buy', 'decline', 'skip', 'endTurn', 'settleDebt', 'concede', 'start', 'rematch', 'takeLoan', 'repayLoan'];
+export const SEQ_GUARDED: Action['t'][] = ['roll', 'rollDoubles', 'payFine', 'buy', 'decline', 'skip', 'endTurn', 'settleDebt', 'concede', 'start', 'rematch', 'takeLoan', 'repayLoan', 'addBot'];
 
 // ---------- RNG ----------
 function nextRand(s: GameState) {
@@ -182,15 +185,19 @@ export function createGame(code: string, now: number, seed: number, settings: Pa
 
 export function addPlayer(s0: GameState, id: string, name: string, piece: PieceId | undefined, now: number): GameState {
   const s = structuredClone(s0);
+  seat(s, id, name, piece);
+  if (!s.hostId) s.hostId = id;
+  return commit(s, now);
+}
+
+function seat(s: GameState, id: string, name: string, piece: PieceId | undefined, bot = false) {
   if (s.phase !== 'lobby') fail('The game has already started.');
   if (s.players.length >= MAX_PLAYERS) fail('The table is full.');
   if (s.players.some(p => p.id === id)) fail('Already seated.');
   const taken = new Set(s.players.map(p => p.piece));
   const chosen = piece && !taken.has(piece) ? piece : PIECES.find(p => !taken.has(p.id))!.id;
-  s.players.push({ id, name: cleanName(name) || PIECE_BY_ID[chosen].defaultName, piece: chosen, cash: START_CASH, pos: 0, detained: false, jailTries: 0, bankrupt: false, connected: true, ready: false, loan: null, loansTaken: 0 });
-  if (!s.hostId) s.hostId = id;
+  s.players.push({ id, name: cleanName(name) || PIECE_BY_ID[chosen].defaultName, piece: chosen, cash: START_CASH, pos: 0, detained: false, jailTries: 0, bankrupt: false, connected: true, ready: bot, loan: null, loansTaken: 0, ...(bot ? { bot } : {}) });
   addLog(s, `${s.players.at(-1)!.name} sat down at the table.`, 'lobby', id);
-  return commit(s, now);
 }
 
 export function setConnected(s0: GameState, pid: string, connected: boolean, now: number): GameState {
@@ -204,7 +211,7 @@ export function setConnected(s0: GameState, pid: string, connected: boolean, now
 /** Hand host controls to the first connected seated player. */
 export function transferHost(s0: GameState, now: number): GameState {
   const s = structuredClone(s0);
-  const next = s.players.find(p => p.connected && !p.bankrupt && p.id !== s.hostId) ?? null;
+  const next = s.players.find(p => p.connected && !p.bankrupt && !p.bot && p.id !== s.hostId) ?? null;
   if (!next) return s0;
   s.hostId = next.id;
   addLog(s, `${next.name} is now the host.`, 'lobby', next.id);
@@ -452,7 +459,8 @@ function handle(s: GameState, p: Player, a: Action, ctx: Ctx, ev: GameEvent[]) {
       s.players = s.players.filter(x => x.id !== p.id);
       addLog(s, `${p.name} left the table.`, 'lobby', p.id);
       if (s.hostId === p.id) {
-        const next = s.players.find(x => x.connected) ?? s.players[0];
+        // never a computer: with no people left the next person to sit down becomes host
+        const next = s.players.find(x => x.connected && !x.bot) ?? s.players.find(x => !x.bot);
         s.hostId = next?.id ?? null;
         if (next) addLog(s, `${next.name} is now the host.`, 'lobby', next.id);
       }
@@ -463,9 +471,16 @@ function handle(s: GameState, p: Player, a: Action, ctx: Ctx, ev: GameEvent[]) {
       if (s.hostId !== p.id) fail('Only the host can clear a seat.');
       const target = playerById(s, a.pid);
       if (!target || target.id === p.id) fail('Choose another seat.');
-      if (target!.connected) fail('That player is still connected.');
+      if (target!.connected && !target!.bot) fail('That player is still connected.');
       s.players = s.players.filter(x => x.id !== target!.id);
-      addLog(s, `${p.name} cleared ${target!.name}'s empty seat.`, 'lobby', p.id);
+      addLog(s, target!.bot ? `${p.name} removed ${target!.name}.` : `${p.name} cleared ${target!.name}'s empty seat.`, 'lobby', p.id);
+      return;
+    }
+    case 'addBot': {
+      if (s.hostId !== p.id) fail('Only the host can add computer players.');
+      let n = 1;
+      while (s.players.some(x => x.name === `Computer ${n}`)) n++;
+      seat(s, `bot-${s.seq}`, `Computer ${n}`, undefined, true);
       return;
     }
     case 'start': {
@@ -675,7 +690,7 @@ function bumpTimer(s: GameState, now: number) {
 }
 
 /** `checkTo` is off while proposing: the proposer must not learn the other player's cash. Acceptance checks both sides. */
-function validateTrade(s: GameState, from: string, to: string, giveCash: number, giveTiles: number[], getCash: number, getTiles: number[], checkTo = true) {
+export function validateTrade(s: GameState, from: string, to: string, giveCash: number, giveTiles: number[], getCash: number, getTiles: number[], checkTo = true) {
   const ints = [giveCash, getCash];
   if (!ints.every(n => Number.isInteger(n) && n >= 0)) fail('Cash must be whole units of zero or more.');
   if (!Array.isArray(giveTiles) || !Array.isArray(getTiles)) fail('Bad deed list.');
@@ -1165,7 +1180,7 @@ export function resumeTimers(s0: GameState, now: number): GameState {
 export function restorePaused(s0: GameState): GameState {
   const s = structuredClone(s0);
   s.act ??= s.seq;
-  for (const pl of s.players) pl.connected = false;
+  for (const pl of s.players) pl.connected = !!pl.bot;
   if (s.paused) return s;
   s.paused = true;
   for (const t of [s.timer, s.trade]) {
@@ -1194,7 +1209,7 @@ export function publicView(s: GameState, viewer: string | null, reveal = false):
 }
 
 function resetToLobby(s: GameState) {
-  for (const x of s.players) Object.assign(x, { cash: START_CASH, pos: 0, detained: false, jailTries: 0, bankrupt: false, ready: false, loan: null, loansTaken: 0 });
+  for (const x of s.players) Object.assign(x, { cash: START_CASH, pos: 0, detained: false, jailTries: 0, bankrupt: false, ready: !!x.bot, loan: null, loansTaken: 0 });
   s.props = {};
   for (const id of DEEDS) s.props[id] = { owner: null, mortgaged: false, level: 0 };
   Object.assign(s, { phase: 'lobby', turn: 0, dice: null, doublesCount: 0, canRollAgain: false, landingRoll: 0, pendingBuy: null, auction: null, debt: null, trade: null, lastCard: null, timer: null, winner: null, decisive: null, standings: null, bankruptOrder: [] });
