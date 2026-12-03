@@ -14,6 +14,7 @@ const DATA_DIR = resolve(process.env.DATA_DIR ?? './data');
 const CLIENT_DIR = resolve(process.env.CLIENT_DIR ?? './dist/client');
 const FIGURES_DIR = resolve(process.env.FIGURES_DIR ?? './assets/figures');
 const TEST_HOOKS = process.env.ALLOW_TEST_HOOKS === '1';
+const SITE = 'https://uzpoly.pp.ua'; // the main address search engines should list
 const sec = (k: string) => (process.env[k] ? Number(process.env[k]) * 1000 : undefined);
 const settings: Partial<Settings> = Object.fromEntries(Object.entries({
   turnMs: sec('TURN_SECONDS'), buyMs: sec('BUY_SECONDS'), debtMs: sec('DEBT_SECONDS'), tradeMs: sec('TRADE_SECONDS'),
@@ -73,7 +74,18 @@ app.use('/figures', (q, r, next) => (/^\/(manifest\.json|[\w.-]+\.glb)$/.test(q.
 if (existsSync(CLIENT_DIR)) {
   app.use('/assets', express.static(join(CLIENT_DIR, 'assets'), { immutable: true, maxAge: '7d' }));
   app.use(express.static(CLIENT_DIR, { index: false, maxAge: 0 }));
-  app.get(['/', '/r/:code'], (_q, r) => { r.setHeader('Cache-Control', 'no-cache'); r.sendFile(join(CLIENT_DIR, 'index.html')); });
+  app.get(['/', '/r/:code'], (q, r) => {
+    r.setHeader('Cache-Control', 'no-cache');
+    if (q.params.code) r.setHeader('X-Robots-Tag', 'noindex'); // private tables stay out of search results
+    r.sendFile(join(CLIENT_DIR, 'index.html'));
+  });
+  app.get('/robots.txt', (_q, r) => { r.type('text/plain').send(`User-agent: *
+Allow: /
+Sitemap: ${SITE}/sitemap.xml
+`); });
+  app.get('/sitemap.xml', (_q, r) => { r.type('application/xml').send(`<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>${SITE}/</loc></url></urlset>
+`); });
 } else {
   console.warn(`[server] No client build at ${CLIENT_DIR}. Run "npm run build" first.`);
 }
